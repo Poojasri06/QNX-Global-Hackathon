@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeutrinoPilot</title>
+<style>
+:root{--ink:#1b262c;--steel:#e8edef;--panel:#fff;--line:#cfd8dc;--muted:#5b6b75;--signal:#e8a200}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-columns:300px 1fr;grid-template-rows:auto 1fr;background:var(--steel);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,"Segoe UI",sans-serif}
+header{grid-column:1/3;display:flex;align-items:center;justify-content:space-between;padding:14px 24px;background:var(--ink);color:#fff}
+h1{margin:0;font-size:20px;font-weight:700;letter-spacing:.01em}
+#badge{font-size:14px;display:flex;align-items:center;gap:8px;color:#cfd8dc}
+#badge i{width:9px;height:9px;border-radius:50%;background:var(--signal)}
+aside{padding:20px;border-right:1px solid var(--line);overflow:auto}
+aside p{margin:0 0 14px;color:var(--muted);font-size:14px}
+.case{display:block;width:100%;text-align:left;margin:0 0 10px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--signal);border-radius:4px;font:inherit;cursor:pointer;color:var(--ink)}
+.case b{display:block;font-size:15px}.case span{font-size:13px;color:var(--muted)}
+.case:hover{background:#fafcfc}
+main{display:flex;flex-direction:column;min-height:0}
+#log{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:14px}
+.msg{max-width:760px;padding:12px 16px;border-radius:6px;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{align-self:flex-end;background:var(--ink);color:#fff;border-color:var(--ink)}
+.msg.err{border-color:#b3261e;color:#b3261e}
+.empty{margin:auto;max-width:460px;text-align:center;color:var(--muted)}
+pre{position:relative;margin:10px 0;padding:12px;background:#10181c;color:#e6eef1;border-radius:4px;overflow:auto;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre}
+code{font:13px ui-monospace,Menlo,Consolas,monospace;background:#eef2f4;padding:1px 5px;border-radius:3px}
+pre code{background:none;padding:0}
+pre button{position:absolute;top:6px;right:6px;font:12px inherit;padding:3px 8px;border:1px solid #3a4a52;background:#1b262c;color:#cfd8dc;border-radius:3px;cursor:pointer}
+form{display:flex;gap:10px;padding:16px 24px;border-top:1px solid var(--line);background:var(--panel)}
+textarea{flex:1;resize:none;height:64px;padding:10px 12px;font:inherit;border:1px solid var(--line);border-radius:4px}
+.send{padding:0 22px;font:inherit;font-weight:600;background:var(--ink);color:#fff;border:0;border-radius:4px;cursor:pointer}
+.send:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid var(--signal);outline-offset:2px}
+@media(max-width:760px){body{grid-template-columns:1fr;grid-template-rows:auto auto 1fr;height:auto;min-height:100vh}header{grid-column:1}aside{border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header><h1>NeutrinoPilot</h1><div id="badge"><i></i><span id="mode">Checking model…</span></div></header>
+<aside>
+  <p>Start with a real QNX situation, or paste your own error or tool output.</p>
+  <button class="case" data-p="I get this error when I build my QNX program: fatal error: sys/neutrino.h: No such file or directory. What is wrong and how do I fix it?"><b>Fix a build error</b><span>sys/neutrino.h not found</span></button>
+  <button class="case" data-p="In pidin, my process shows state RECEIVE (or REPLY) blocked. What does that mean in QNX, and how do I debug it?"><b>Read a blocked process</b><span>RECEIVE / REPLY state in pidin</span></button>
+  <button class="case" data-p="Write a minimal QNX 8.0 message-passing example in C: a server using name_attach that receives a message and replies, and a client using name_open and MsgSend. Include build and run steps."><b>Generate starter code</b><span>Message-passing client and server</span></button>
+</aside>
+<main>
+  <div id="log"><div class="empty" id="empty">Ask about a QNX build error, a diagnostic tool's output, or how to structure a program. Answers are explanations plus code you should still verify on your target.</div></div>
+  <form id="f"><textarea id="q" placeholder="Paste an error or ask a QNX question" aria-label="Your question"></textarea><button class="send" id="go">Ask</button></form>
+</main>
+<script>
+const log=document.getElementById('log'),q=document.getElementById('q'),go=document.getElementById('go');
+let msgs=[];
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function md(t){return t.split(/```/).map((p,i)=>{
+  if(i%2){p=p.replace(/^[^\n]*\n/,'');return '<pre><button type="button" class="cp">Copy</button><code>'+esc(p.trim())+'</code></pre>'}
+  return esc(p).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')}).join('')}
+function add(cls,html){document.getElementById('empty')?.remove();const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+async function ask(text){
+  text=text.trim();if(!text||go.disabled)return;
+  q.value='';go.disabled=true;msgs.push({role:'user',content:text});add('user',esc(text));
+  const wait=add('bot','Thinking…');
+  try{
+    const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:msgs})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');
+    msgs.push({role:'assistant',content:d.reply});wait.innerHTML=md(d.reply);
+  }catch(e){msgs.pop();wait.className='msg err';wait.textContent=e.message}
+  go.disabled=false;log.scrollTop=log.scrollHeight;q.focus();
+}
+document.getElementById('f').onsubmit=e=>{e.preventDefault();ask(q.value)};
+q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask(q.value)}};
+document.querySelectorAll('.case').forEach(b=>b.onclick=()=>ask(b.dataset.p));
+log.onclick=e=>{if(e.target.classList.contains('cp')){navigator.clipboard.writeText(e.target.nextSibling.textContent);e.target.textContent='Copied';setTimeout(()=>e.target.textContent='Copy',1200)}};
+fetch('/api/status').then(r=>r.json()).then(s=>{document.getElementById('mode').textContent=(s.mode==='local'?'Local model (offline): ':'Cloud model: ')+s.model}).catch(()=>{document.getElementById('mode').textContent='Server not reachable'});
+</script>
+</body>
+</html>
